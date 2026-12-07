@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>セトリ → Spotifyプレイリスト</title>
+<style>
+  :root { --g: #1db954; --bg: #fafafa; --line: #ddd; --text: #222; --sub: #666; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font-family: system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 4px 0 12px; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; color: var(--sub); margin-bottom: 12px; }
+  label { display: block; font-size: 13px; color: var(--sub); margin: 10px 0 4px; }
+  input[type=text], input:not([type]), textarea, select { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  textarea { height: 220px; resize: vertical; }
+  button { font: inherit; padding: 8px 14px; border-radius: 20px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.main { background: var(--g); border-color: var(--g); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.small { padding: 4px 10px; font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; align-items: center; }
+  .msg { min-height: 1.4em; font-size: 14px; margin: 8px 0; }
+  .msg.bad { color: #c0392b; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 14px; }
+  td { border-bottom: 1px solid var(--line); padding: 6px 4px; vertical-align: top; }
+  td.no { color: var(--sub); white-space: nowrap; }
+  td input.title { padding: 4px 6px; }
+  td select { padding: 4px; font-size: 13px; }
+  .reason { font-size: 12px; color: var(--sub); margin-top: 2px; }
+  .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+  .badge.ok { background: #e3f6ea; color: #137a3a; }
+  .badge.check { background: #fff4d6; color: #8a6100; }
+  .badge.none { background: #fde4e1; color: #a83224; }
+  .badge.wait { background: #eee; color: #888; }
+  #summary { font-size: 14px; margin: 10px 0; }
+  #link { display: inline-block; margin-left: 8px; color: var(--g); font-weight: 600; }
+  details { margin-top: 24px; font-size: 13px; color: var(--sub); }
+  .lead { margin: -4px 0 12px; font-size: 14px; color: var(--sub); }
+  .demobar { background: #fff4d6; border: 1px solid #f0d58a; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; }
+  .demobar .row { margin: 8px 0; }
+  .demobar .hint { font-size: 12px; color: #8a6100; margin-bottom: 8px; }
+  #demoOut { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+  #demoOut a { color: #137a3a; }
+  @media (max-width: 640px) {
+    td:nth-child(6) { display: none; }
+    td select { max-width: 46vw; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div id="demoBar" class="demobar" hidden>
+    <b>デモ版です</b>：ログインせずに試せます。見本のセトリだけ探せて、プレイリストは作りません。
+    <div class="row" id="samples"></div>
+    <div class="hint">「邦楽のライブ」の「さよならまたいつか」は、わざと「ー」を抜いてあります。1字違いは「確認」になり、正しい曲が候補に出ます。</div>
+    <button id="demoOff" class="small">デモ版をやめる</button>
+  </div>
+  <h1>セトリ → Spotifyプレイリスト</h1>
+  <p class="lead">ライブのセトリを貼るだけで、Spotifyのプレイリストを作ります。</p>
+  <div class="bar" id="loginBox">
+    <span id="loginState"></span>
+    <button id="loginBtn" class="small">Spotifyにログイン</button>
+    <button id="logoutBtn" class="small" hidden>ログアウト</button>
+    <button id="demoBtn" class="small">デモ版で試す（ログインなし）</button>
+  </div>
+
+  <label for="artist">アーティスト（フェスのように1曲ずつ違うなら空欄にして「曲名 / アーティスト」で書く）</label>
+  <input id="artist" placeholder="例：The Examples">
+
+  <label for="setlist">セトリ（Xなどからそのまま貼る。番号・SE・MC・ハッシュタグは自動で外す）</label>
+  <textarea id="setlist" placeholder="1. 曲名
+2. 曲名
+MC
+3. 曲名
+アンコール
+EN1. 曲名"></textarea>
+
+  <div class="row">
+    <button id="parseBtn">読み取る</button>
+    <button id="findBtn" class="main">Spotifyで探す</button>
+  </div>
+  <div id="msg" class="msg"></div>
+
+  <section id="result" hidden>
+    <div id="summary"></div>
+    <table><tbody id="rows"></tbody></table>
+    <label for="name">プレイリストの名前</label>
+    <input id="name">
+    <div class="row" id="pubRow">
+      <label style="margin:0"><input type="checkbox" id="pub"> 公開にする（外すと非公開）</label>
+    </div>
+    <div class="row">
+      <button id="createBtn" class="main" disabled>プレイリストを作る</button>
+      <a id="link" target="_blank" rel="noopener" hidden>Spotifyで開く →</a>
+    </div>
+    <div id="demoOut" hidden>
+      <p id="demoOutTitle"></p>
+      <ol id="demoList"></ol>
+    </div>
+  </section>
+
+  <details>
+    <summary>設定</summary>
+    <label for="clientId">Spotify Client ID（config.local.json があれば不要）</label>
+    <div class="row"><input id="clientId" style="flex:1"><button id="saveId" class="small">覚える</button></div>
+    <p>ログインはSpotifyの画面で行います。このページはパスワードを扱いません。ログインの情報はこのブラウザの中だけに残ります。</p>
+  </details>
+</main>
+<script src="setlist.js"></script>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
