@@ -5,6 +5,7 @@
 const fs = require("fs");
 const S = require("./setlist.js");
 
+// デモ版の見本は1つだけ（読む人は書きかえられない。作者のアカウントで同じセトリから作ったプレイリストを最後に出す）
 const SAMPLES = [
   {
     label: "洋楽のライブ",
@@ -29,32 +30,9 @@ EN3. Wonderwall
 EN4. Champagne Supernova
 #oasis #セトリ`,
   },
-  {
-    label: "邦楽のライブ",
-    artist: "米津玄師",
-    text: `米津玄師 ライブ セトリ（見本）
-01. KICK BACK
-02. 感電
-03. Lemon
-04. さよならまたいつか
-05. 地球儀
-06. M八七
-アンコール
-EN. ピースサイン`,
-  },
-  {
-    label: "フェス（曲名 / アーティスト）",
-    artist: "",
-    text: `夏フェス 1日目 セトリ（見本）
-1. 夜に駆ける / YOASOBI
-2. アイドル / YOASOBI
-3. 青と夏 / Mrs. GREEN APPLE
-4. 怪獣の花唄 / Vaundy
-5. マリーゴールド / あいみょん`,
-  },
 ];
-// デモで「曲名を直して探し直す」ときに使う正しい曲名
-const FIXES = [{ title: "さよーならまたいつか！", artist: "米津玄師" }];
+// デモで「曲名を直して探し直す」ときに使う正しい曲名（デモ版は見本1つ・書きかえ不可にしたので今は無い）
+const FIXES = [];
 
 const tok = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).access_token;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

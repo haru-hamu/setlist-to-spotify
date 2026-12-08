@@ -13,11 +13,14 @@
   const BASE = LOCAL ? "/" : location.pathname.replace(/[^/]*$/, "");
   const REDIRECT = LOCAL ? location.origin + "/callback" : location.origin + BASE;
   const $ = (id) => document.getElementById(id);
+  // デモ版の最後に出すプレイリスト：作者のアカウントで、見本と同じセトリからこのページで作った公開プレイリストのURL（空なら一覧だけ出す）
+  const DEMO_PLAYLIST = "";
 
   let clientId = "";
   let demo = false; // デモ版：ログインせず、見本のセトリを録っておいた検索結果で探す（demo.js）
   let rows = []; // {song, result, choice(uri|""), on}
   let parsedFrom = ""; // rows を読み取ったときのアーティスト＋セトリ（書きかえたら読み直す）
+  let searching = false; // 探している間は、途中までの曲でプレイリストを作れないようにする
   const inputNow = () => $("artist").value.trim() + "\n" + $("setlist").value;
 
   // ---------------------------------------------------------------- 入力を覚えておく（ログインで画面を離れるので）
@@ -169,16 +172,16 @@
       tr.innerHTML =
         `<td><input type="checkbox" data-i="${i}" class="on"${row.on ? " checked" : ""}></td>` +
         `<td class="no">${row.song.encore ? "EN" : ""}${i + 1}</td>` +
-        `<td><input class="title" data-i="${i}" value="${esc(row.song.title)}">${row.song.artist && row.song.artist !== $("artist").value.trim() ? `<div class="reason">${esc(row.song.artist)}</div>` : ""}</td>` +
+        `<td><input class="title" data-i="${i}" value="${esc(row.song.title)}"${demo ? " readonly" : ""}>${row.song.artist && row.song.artist !== $("artist").value.trim() ? `<div class="reason">${esc(row.song.artist)}</div>` : ""}</td>` +
         `<td><span class="badge ${cls}">${txt}</span></td>` +
         `<td>${pick}</td>` +
-        `<td>${row.result ? `<button data-i="${i}" class="again small">探し直す</button>` : ""}</td>`;
+        `<td>${row.result && !demo ? `<button data-i="${i}" class="again small">探し直す</button>` : ""}</td>`;
       tb.appendChild(tr);
     });
     const n = rows.filter((r) => r.on && r.choice).length;
     const c = (s) => rows.filter((r) => r.result && r.result.status === s).length;
     $("summary").textContent = rows.length ? `${rows.length}曲：OK ${c("ok")}・確認 ${c("check")}・無い ${c("none")}　→ 入れるのは ${n}曲` : "";
-    $("createBtn").disabled = !n;
+    $("createBtn").disabled = !n || searching;
     $("result").hidden = !rows.length;
   }
 
@@ -212,6 +215,7 @@
       sessionStorage.setItem("after_login", "find"); await login(); return;
     }
     $("findBtn").disabled = true;
+    searching = true;
     findSong = S.makeFinder(searchFn(), sleep);
     try {
       for (let i = 0; i < rows.length; i++) {
@@ -231,14 +235,16 @@
       }
       const names = Object.entries(learned).map(([k, v]) => `「${k}」を「${v}」として探した。`).join("");
       if (demo && !rows.some((r) => r.result && r.result.ranked.length)) {
-        msg("デモ版は、上の見本3つのセトリしか探せない（Spotifyにはつないでいない）。自分のセトリは「デモ版をやめる」→ Spotifyにログインして探す。", true);
+        msg("デモ版は、見本のセトリしか探せない（Spotifyにはつないでいない）。自分のセトリは「デモ版をやめる」→ Spotifyにログインして探す。", true);
         return;
       }
       msg(`${names}探し終わった。「確認」「無い」の曲を見て、よければ「${demo ? "入る曲を見る" : "プレイリストを作る"}」。`);
     } catch (e) {
       msg(e.message, true);
     } finally {
+      searching = false;
       $("findBtn").disabled = false;
+      render();
     }
   }
 
@@ -283,7 +289,15 @@
     const ol = $("demoList");
     ol.innerHTML = picked.map((t) => `<li><a href="https://open.spotify.com/track/${esc(t.uri.split(":").pop())}" target="_blank" rel="noopener">${esc(t.name)}</a> — ${esc(t.artists.map((a) => a.name).join(", "))}</li>`).join("");
     $("demoOut").hidden = false;
-    $("demoOutTitle").textContent = `「${name}」に入る${picked.length}曲（デモ版なので、プレイリストは作らずに一覧だけ出す）`;
+    const pl = DEMO_PLAYLIST.match(/playlist\/([A-Za-z0-9]+)/);
+    $("demoPlaylist").hidden = !pl;
+    if (pl) {
+      $("demoOutTitle").textContent = `「${name}」に入る${picked.length}曲。下は、このセトリから作者のアカウントで実際に作ったプレイリスト。`;
+      $("demoEmbed").src = `https://open.spotify.com/embed/playlist/${pl[1]}`;
+      $("demoPlaylistLink").href = `https://open.spotify.com/playlist/${pl[1]}`;
+    } else {
+      $("demoOutTitle").textContent = `「${name}」に入る${picked.length}曲（デモ版なので、プレイリストは作らずに一覧だけ出す）`;
+    }
     $("demoOut").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -296,10 +310,12 @@
     $("pubRow").hidden = on;
     $("createBtn").textContent = on ? "入る曲を見る" : "プレイリストを作る";
     $("demoOut").hidden = true;
+    // デモ版は見本のセトリだけ。文字は書きかえられないようにする（録ってある結果の外は探せないため）
+    ["artist", "setlist", "name"].forEach((f) => ($(f).readOnly = on));
     rows = [];
     render();
-    msg(on ? "見本を選ぶか、見本の文を直して「Spotifyで探す」。" : "");
-    if (on && !$("setlist").value.trim()) useSample(0);
+    msg(on ? "見本のセトリで「Spotifyで探す」を押す。" : "");
+    if (on) useSample(0);
   }
 
   function useSample(k) {
@@ -334,6 +350,7 @@
     $("logoutBtn").onclick = logout;
     $("demoBtn").onclick = () => { $("setlist").value = ""; setDemo(true); };
     $("demoOff").onclick = () => setDemo(false);
+    $("samples").hidden = window.DEMO.samples.length < 2;
     $("samples").innerHTML = window.DEMO.samples.map((x, k) => `<button class="small" data-k="${k}">${esc(x.label)}</button>`).join("");
     $("samples").onclick = (e) => { if (e.target.dataset.k != null) useSample(Number(e.target.dataset.k)); };
     $("saveId").onclick = () => {
