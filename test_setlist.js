@@ -22,6 +22,43 @@ M4 風の歌
 ・雪の歌
 - 花の歌`, "X")), ["朝の歌", "夜の歌", "星の歌", "風の歌", "雨の歌", "雪の歌", "花の歌"]);
 
+eq("ニュースサイトの書き方（出た人ごとの区切り・朗読・日英の題）", S.parseSetlist(
+`■ セットリスト
+□ Example Band
+01. First Song
+02. 春の歌 / Spring Song
+□ 朗読セッション
+・山田花子
+・佐藤太郎
+□ The Examples
+01. 夏の歌
+02. Second Song
+＜アンコール＞
+03. Last Song`, "").songs.map((s) => [s.title, s.artist, s.encore]), [
+  ["First Song", "Example Band", false], ["春の歌", "Example Band", false],
+  ["夏の歌", "The Examples", false], ["Second Song", "The Examples", false], ["Last Song", "The Examples", true]]);
+
+eq("ブログの書き方（日付の行・第一部・番号の後ろの（EN））", (() => { const r = S.parseSetlist(
+`2026年10月24日 Example Hall(東京都)
+▼第一部
+1. 朝の歌
+▼第二部
+2. 夜の歌
+3. （EN）星の歌
+4. (EN) 風の歌`, "The Examples"); return [r.header, r.songs.map((s) => [s.title, s.artist, s.encore])]; })(),
+  ["2026年10月24日 Example Hall(東京都)", [["朝の歌", "The Examples", false], ["夜の歌", "The Examples", false], ["星の歌", "The Examples", true], ["風の歌", "The Examples", true]]]);
+
+eq("区切りの行があれば、アーティスト欄より区切りの行の人を使う", S.parseSetlist(
+`□ Example Band
+01. First Song
+02. 春の歌 / Spring Song`, "Someone").songs.map((s) => [s.title, s.artist]), [["First Song", "Example Band"], ["春の歌", "Example Band"]]);
+
+{
+  const tr = (name, artist) => ({ uri: "spotify:track:" + name, name, artists: [{ name: artist, id: artist }], album: { name: name, album_type: "single" } });
+  eq("「/」で2つの題を並べた曲名（順番が逆でも）", ["Lost", "春の歌", "春の歌 / Spring Song"].map((title) =>
+    S.judge({ title, artist: "Example Band" }, [tr(title === "Lost" ? "Lost / 失くした" : "Spring Song / 春の歌", "Example")]).status), ["ok", "ok", "ok"]);
+}
+
 eq("見出し・SE・MC・ハッシュタグ・URLを飛ばす", (() => {
   const r = S.parseSetlist(
 `The Examples「Example Tour 2026」2026.12.5 Zepp

@@ -36,7 +36,7 @@
   const NOT_SONG = /^(se|mc|bgm|opening|ending|encore|en|アンコール|ダブルアンコール|wアンコール|w\.?en|ww?en|本編|本篇|セトリ|セットリスト|set ?list|intro|outro|インスト|session|セッション|メンバー紹介|休憩|転換|~+|〜+|-+|ー+)$/i;
 
   // 行の頭の番号・印（「1.」「01」「M1」「EN1」「①」「・」など）
-  const LEAD = /^\s*(?:(?:en|ｅｎ|アンコール|encore|w ?en|wアンコール|dアンコール|m|ｍ|#|＃|no\.?)\s*)?(?:[0-9０-９]{1,3}|[①-⑳])\s*[.．。、,，:：)）\]］\-－‐ー_]?\s*|^\s*[・･•\-－‐–—*＊♪☆★◇◆○●▶︎▷→]+\s*/i;
+  const LEAD = /^\s*(?:(?:en|ｅｎ|アンコール|encore|w ?en|wアンコール|dアンコール|m|ｍ|#|＃|no\.?)\s*)?(?:[0-9０-９]{1,3}(?![0-9０-９])|[①-⑳])\s*[.．。、,，:：)）\]］\-－‐ー_]?\s*|^\s*[・･•\-－‐–—*＊♪☆★◇◆○●▶︎▷→]+\s*/i;
 
   // 行の終わりの注（「（新曲）」「※初披露」など）
   const NOTE_WORDS = /(新曲|初披露|初公開|披露|久々|ぶり|弾き語り|アコースティック|acoustic|short|ショート|ver\.?|バージョン|メドレー|medley|フル|full|一部|カバー|cover|with|feat|ゲスト|guest|サプライズ)/i;
@@ -54,6 +54,9 @@
     return t.trim();
   }
 
+  // 区切りの行の印（□■▼▽）。後ろに番号が来るものは曲の行
+  const SECTION = /^[□■▼▽]\s*(?![0-9０-９])(.+)$/;
+
   const DATE = /(20[0-9]{2}|[0-9]{2})\s*[./年\-]\s*[0-9]{1,2}\s*[./月\-]\s*[0-9]{1,2}/;
   const URL = /https?:\/\/\S+/;
 
@@ -64,6 +67,10 @@
     let header = "";
     let encore = false;
     let sawSong = false;
+    // 出た人ごとの区切りの行（「□ Example Band」）の名前。アーティスト欄より先に使う
+    let section = "";
+    // 朗読・トークなど、曲ではない区切りの中か（出た人の名前の行を曲と読まないため）
+    let offSection = false;
     for (let raw of lines) {
       let line = raw.replace(URL, "").trim();
       if (!line) continue;
@@ -72,6 +79,7 @@
       // 「アンコール」「EN」「-encore-」だけの行＝ここから先はアンコール
       if (/^(en|encore|アンコール|ダブルアンコール|wアンコール|wen|ww?encore)$/i.test(normalize(line))) {
         encore = true;
+        offSection = false;
         continue;
       }
       if (/^(en|encore|アンコール|w\s?en)\s*[0-9０-９]/i.test(line)) encore = true;
@@ -82,9 +90,24 @@
         line = enNoNum[1].trim();
       }
       // 「SE：曲名」「BGM：…」「入場SE …」は演奏した曲ではないので飛ばす
+      // 区切りの行（「□ 出た人」「■ セットリスト」）
+      const sec = line.match(SECTION);
+      if (sec) {
+        const name = sec[1].trim();
+        offSection = false;
+        if (/^(en|encore|アンコール|ダブルアンコール)/i.test(normalize(name))) encore = true;
+        else if (/セトリ|セットリスト|set ?list|本編|本篇|^第.{1,3}部$|^[0-9０-９一二三四]+部$|^(part|act|day|disc)\s*[0-9０-９ivx]+$/i.test(name)) { /* 見出し・「第一部」など。出た人は変えない */ }
+        else if (/朗読|トーク|talk|session|セッション|ゲスト|guest|mc|休憩|転換/i.test(name)) { section = ""; offSection = true; }
+        else section = name;
+        continue;
+      }
+      if (offSection) continue;
       if (/^(入場\s*)?(se|bgm|opening\s*se|登場\s*se)\s*[:：\-－]/i.test(line)) continue;
       const hadLead = LEAD.test(line);
       let body = line.replace(LEAD, "").trim();
+      // 「22. （EN）曲名」のように、番号の後ろに付いたアンコールの印
+      const enMark = body.match(/^[(（\[［【<＜]\s*(en|encore|アンコール|w\s?en|ダブルアンコール)\s*[0-9０-９]*\s*[)）\]］】>＞]\s*(.*)$/i);
+      if (enMark) { encore = true; body = enMark[2].trim(); }
       if (!body) continue;
       if (NOT_SONG.test(normalize(body)) || NOT_SONG.test(body)) {
         if (/^(en|encore|アンコール)/i.test(normalize(body))) encore = true;
@@ -98,12 +121,17 @@
       body = stripNotes(body);
       if (!body) continue;
       // 「曲名 / アーティスト」（フェスのセトリ）
-      let title = body, artist = defaultArtist || "";
+      // 区切りの行で出た人が分かれば、そちらを使う（2組が続けて出たライブで、欄に1組だけ書いても混ざらないように）
+      const known = section || defaultArtist;
+      let title = body, artist = known;
       const m = body.match(/^(.+?)\s+[\/／]\s+(.+)$/) || body.match(/^(.+?)\s*[\/／]\s*(.+)$/);
-      if (m && !defaultArtist) {
+      if (m && !known) {
         title = m[1].trim();
         artist = m[2].trim();
-      } else if (m && normalize(m[2]) === normalize(defaultArtist)) {
+      } else if (m && normalize(m[2]) === normalize(known)) {
+        title = m[1].trim();
+      } else if (m && known && /\s[\/／]\s/.test(body)) {
+        // 区切りの行で出た人が分かっているときの「春の歌 / Spring Song」＝日本語と英語の題を並べた1つの曲名
         title = m[1].trim();
       }
       title = title.replace(/^[「『"“]|[」』"”]$/g, "").trim();
@@ -129,6 +157,12 @@
     return prev[b.length];
   }
 
+  // 「/」で並べた題を1つずつに分けて、そろえた形にする（「/」が無ければ空）
+  function slashParts(s) {
+    const parts = (s || "").split(/\s*[\/／]\s*/);
+    return parts.length < 2 ? [] : parts.map((x) => normalize(coreTitle(x))).filter((x) => x.length >= 2);
+  }
+
   function artistNames(track, aliases) {
     const names = (track.artists || []).map((a) => a.name);
     const extra = (aliases && aliases[track.uri]) || [];
@@ -148,7 +182,10 @@
       // 「地球儀 - Spinning Globe」のように「 - 」の後ろに英語の副題が付く曲も、前半が合えば同じ曲
       // 「さよーならまたいつか！- Sayonara」のようにハイフンの前に空白が無いものもある
       const head = normalize(cleanTitle(t.name.replace(/\s*[-–—]\s+.*$/, "")));
-      const titleOk = [got, head].some((g) => g === wantTitle || (wantCore.length >= 2 && g === wantCore));
+      // 「Lost / 失くした」「Spring Song / 春の歌」のように、2つの題を「/」で並べた曲名は、どちらかが合えばよい（順番が逆でも）
+      const gotParts = [got, head].concat(slashParts(t.name));
+      const wantParts = [wantTitle, wantCore].concat(slashParts(song.title)).filter((w) => w.length >= 2);
+      const titleOk = gotParts.some((g) => wantParts.includes(g));
       // 少し違う：前の方が同じ、または1字違い（4字以上）・2字違い（10字以上）。「さよならまたいつか」の打ち間違いなど
       const typo = (g) => { const d = editDistance(g, wantCore); return (d <= 1 && wantCore.length >= 4) || (d <= 2 && wantCore.length >= 10); };
       const titleNear = !titleOk && wantTitle.length >= 2 &&
